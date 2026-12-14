@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: qua_itens_invalidos
+    description: Itens fora do fato, com o motivo. O volume é monitorado com severidade warn.
+    columns:
+      - name: motivo
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - quantidade_invalida
+                  - preco_ilegivel
+                  - produto_inexistente
+                  - pedido_sem_cabecalho

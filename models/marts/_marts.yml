@@ -1,0 +1,261 @@
+version: 2
+models:
+  - name: fct_itens_pedido
+    description: Fato no grão item de pedido. Incremental (delete+insert) pela data de chegada com lookback (ADR 0003). Liga
+      cliente e produto na versão SCD2 vigente no instante do pedido.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: pedido_id
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: item_seq
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: criado_em
+        data_type: timestamp with time zone
+        constraints:
+          - type: not_null
+      - name: data_pedido
+        data_type: date
+      - name: data_sk
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: cliente_sk
+        data_type: varchar
+        description: Chave da versão do cliente vigente quando o pedido foi criado (dim_clientes).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_clientes')
+                field: cliente_sk
+      - name: produto_sk
+        data_type: varchar
+        description: Chave da versão do produto vigente quando o pedido foi criado (dim_produtos).
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_produtos')
+                field: produto_sk
+      - name: cliente_id
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: produto_id
+        data_type: bigint
+      - name: canal
+        data_type: varchar
+      - name: cupom
+        data_type: varchar
+      - name: status_pedido
+        data_type: varchar
+      - name: quantidade
+        data_type: integer
+        data_tests:
+          - expressao_verdadeira:
+              arguments:
+                expressao: quantidade > 0
+      - name: preco_unitario
+        data_type: decimal(14,2)
+      - name: preco_tabela_na_epoca
+        data_type: decimal(14,2)
+        description: Preço de tabela da versão do produto vigente no pedido, não o preço de hoje.
+      - name: desconto
+        data_type: decimal(14,2)
+      - name: receita_bruta
+        data_type: decimal(14,2)
+      - name: receita_liquida
+        data_type: decimal(14,2)
+        data_tests:
+          - expressao_verdadeira:
+              arguments:
+                expressao: receita_liquida <= receita_bruta
+      - name: receita_reconhecida
+        data_type: decimal(14,2)
+        description: Receita líquida só de pedidos pagos, enviados ou entregues.
+      - name: dt_ultima_carga
+        data_type: date
+        description: 'Dia em que chegou a última novidade do pedido: é a marca d''água do incremental.'
+      - name: status_atualizado_em
+        data_type: timestamp with time zone
+    data_tests:
+      - unique_combinacao:
+          arguments:
+            colunas:
+              - pedido_id
+              - item_seq
+
+  - name: fct_pedidos
+    description: 'Fato no grão pedido: valor dos itens, valor pago, divergência e prazos.'
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: pedido_id
+        data_type: bigint
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: cliente_id
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: criado_em
+        data_type: timestamp with time zone
+        constraints:
+          - type: not_null
+      - name: data_pedido
+        data_type: date
+      - name: data_sk
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: canal
+        data_type: varchar
+      - name: cupom
+        data_type: varchar
+      - name: status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - criado
+                  - pago
+                  - enviado
+                  - entregue
+                  - cancelado
+      - name: itens
+        data_type: integer
+      - name: unidades
+        data_type: integer
+      - name: valor_itens
+        data_type: decimal(14,2)
+      - name: valor_pago
+        data_type: decimal(14,2)
+      - name: metodos
+        data_type: varchar
+      - name: pagamento_divergente
+        data_type: boolean
+        description: O valor pago difere do valor dos itens em mais de 1 centavo.
+      - name: pago_em
+        data_type: timestamp with time zone
+      - name: entregue_em
+        data_type: timestamp with time zone
+      - name: dias_ate_entrega
+        data_type: integer
+        description: Dias entre a criação e a entrega; nulo se ainda não entregue.
+        data_tests:
+          - expressao_verdadeira:
+              arguments:
+                expressao: dias_ate_entrega is null or dias_ate_entrega >= 0
+      - name: dt_ultima_carga
+        data_type: date
+        description: 'Dia em que chegou a última novidade do pedido: é a marca d''água do incremental.'
+
+  - name: mart_receita_diaria
+    description: 'Receita por dia e canal. Contrato fechado: é a tabela que o BI consome.'
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: data_pedido
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: ano
+        data_type: bigint
+      - name: mes
+        data_type: bigint
+      - name: dia_semana_abrev
+        data_type: varchar
+      - name: black_friday
+        data_type: boolean
+      - name: canal
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: pedidos
+        data_type: bigint
+      - name: unidades
+        data_type: bigint
+      - name: receita_bruta
+        data_type: decimal(16,2)
+      - name: descontos
+        data_type: decimal(16,2)
+      - name: receita_reconhecida
+        data_type: decimal(16,2)
+        description: Receita líquida só de pedidos pagos, enviados ou entregues.
+      - name: ticket_medio
+        data_type: decimal(14,2)
+        description: Receita reconhecida por pedido com receita.
+    data_tests:
+      - unique_combinacao:
+          arguments:
+            colunas:
+              - data_pedido
+              - canal
+
+  - name: dim_clientes
+    description: 'Cliente em SCD2: uma linha por versão (cidade, UF, e-mail). A primeira versão vale desde 1900 para cobrir
+      pedidos anteriores ao primeiro snapshot (ADR 0002).'
+    columns:
+      - name: cliente_sk
+        data_tests:
+          - unique
+          - not_null
+      - name: cliente_id
+        data_tests:
+          - not_null
+    data_tests:
+      - vigencia_scd2:
+          arguments:
+            chave: cliente_id
+            de: valido_de
+            ate: valido_ate
+
+  - name: dim_produtos
+    description: 'Produto em SCD2: preço de tabela e categoria por versão.'
+    columns:
+      - name: produto_sk
+        data_tests:
+          - unique
+          - not_null
+      - name: produto_id
+        data_tests:
+          - not_null
+    data_tests:
+      - vigencia_scd2:
+          arguments:
+            chave: produto_id
+            de: valido_de
+            ate: valido_ate
+
+  - name: dim_datas
+    description: Calendário 2023–2027 com nomes em português e marca de Black Friday.
+    columns:
+      - name: data_sk
+        data_tests:
+          - unique
+          - not_null
+
+  - name: mart_coortes
+    description: Retenção mensal por coorte do primeiro pedido pago.
+    data_tests:
+      - unique_combinacao:
+          arguments:
+            colunas:
+              - coorte
+              - meses_desde_inicio
+      - expressao_verdadeira:
+          arguments:
+            expressao: retencao_pct between 0 and 100
+

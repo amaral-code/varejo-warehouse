@@ -24,8 +24,12 @@ itens as (
            count(*)                                                      as itens,
            sum(quantidade)                                               as unidades,
            sum(quantidade * preco_unitario - coalesce(desconto, 0))      as valor_itens
-    from {{ ref('stg_itens') }}
-    where motivo_invalido is null
+    from {{ ref('stg_itens') }} as i
+    -- mesmo critério do fato de itens: o que está na quarentena não soma
+    where not exists (
+        select 1 from {{ ref('qua_itens_invalidos') }} as q
+        where q.pedido_id = i.pedido_id and q.item_seq = i.item_seq
+    )
     group by 1
 ),
 
