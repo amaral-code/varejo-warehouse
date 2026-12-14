@@ -7,15 +7,11 @@
   )
 }}
 -- Fato no grão PEDIDO: valores, pagamento e prazos. Mesma marca d'água por chegada
--- (dt_carga) e mesmo lookback do fato de itens; aqui pagamento novo também conta como novidade.
+-- (dt_ultima_carga já inclui itens e pagamentos) e mesmo lookback do fato de itens.
 with pedidos as (
     select * from {{ ref('int_pedidos_atual') }}
     {% if is_incremental() %}
     where dt_ultima_carga >= (select max(dt_ultima_carga) from {{ this }}) - interval {{ var('lookback_dias') }} day
-       or pedido_id in (
-            select pedido_id from {{ ref('stg_pagamentos') }}
-            where dt_carga >= (select max(dt_ultima_carga) from {{ this }}) - interval {{ var('lookback_dias') }} day
-       )
     {% endif %}
 ),
 
@@ -37,8 +33,7 @@ pagamentos as (
     select pedido_id,
            sum(valor)                                                    as valor_pago,
            count(*)                                                      as pagamentos,
-           string_agg(distinct metodo, '+' order by metodo)              as metodos,
-           max(dt_carga)                                                 as dt_ultimo_pagamento
+           string_agg(distinct metodo, '+' order by metodo)              as metodos
     from {{ ref('stg_pagamentos') }}
     group by 1
 )
@@ -63,7 +58,7 @@ select
     p.pago_em,
     p.entregue_em,
     date_diff('day', p.criado_em, p.entregue_em)::integer                as dias_ate_entrega,
-    greatest(p.dt_ultima_carga, coalesce(pg.dt_ultimo_pagamento, p.dt_ultima_carga)) as dt_ultima_carga
+    p.dt_ultima_carga
 from pedidos as p
 left join itens as i using (pedido_id)
 left join pagamentos as pg using (pedido_id)

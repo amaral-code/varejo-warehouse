@@ -109,6 +109,30 @@ unit_tests:
           - {pedido_id: 1, cliente_id: 9, status: pago,     atualizado_em: "2024-05-28 11:00:00+00", dt_carga: "2024-05-28"}
           - {pedido_id: 1, cliente_id: 9, status: entregue, atualizado_em: "2024-06-02 10:00:00+00", dt_carga: "2024-06-02"}
           - {pedido_id: 1, cliente_id: 9, status: enviado,  atualizado_em: "2024-05-30 10:00:00+00", dt_carga: "2024-06-03"}
+      - input: ref('stg_itens')
+        rows: []
+      - input: ref('stg_pagamentos')
+        rows: []
     expect:
       rows:
         - {pedido_id: 1, status_atual: entregue, pago_em: "2024-05-28 11:00:00+00", entregue_em: "2024-06-02 10:00:00+00", dt_ultima_carga: "2024-06-03"}
+
+  - name: item_atrasado_move_a_marca_dagua
+    description: >
+      O pedido não muda mais, mas um item dele chega dias depois. dt_ultima_carga tem de
+      andar até a chegada do item; senão o fato incremental nunca o veria (ADR 0003).
+    model: int_pedidos_atual
+    given:
+      - input: ref('stg_pedidos')
+        rows:
+          - {pedido_id: 7, cliente_id: 3, status: pago, atualizado_em: "2024-05-28 11:00:00+00", dt_carga: "2024-05-28"}
+      - input: ref('stg_itens')
+        rows:
+          - {pedido_id: 7, item_seq: 1, dt_carga: "2024-05-28"}
+          - {pedido_id: 7, item_seq: 2, dt_carga: "2024-06-04"}
+      - input: ref('stg_pagamentos')
+        rows:
+          - {pedido_id: 7, dt_carga: "2024-05-29"}
+    expect:
+      rows:
+        - {pedido_id: 7, status_atual: pago, dt_ultima_carga: "2024-06-04"}

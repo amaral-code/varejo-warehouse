@@ -1,10 +1,22 @@
 -- Estado atual de cada pedido: a versão mais recente pelo instante de origem (não pela
 -- ordem de chegada: uma versão atrasada pode chegar DEPOIS de uma mais nova).
 -- Empate no mesmo instante: o status mais avançado do ciclo vence.
-with versoes as (
+-- dt_ultima_carga = último dia em que chegou QUALQUER novidade do pedido (cabeçalho, item
+-- ou pagamento): é a marca d'água única dos fatos incrementais (ADR 0003).
+with chegadas as (
+    select pedido_id, max(dt_carga) as dt_carga
+    from (
+        select pedido_id, dt_carga from {{ ref('stg_itens') }}
+        union all
+        select pedido_id, dt_carga from {{ ref('stg_pagamentos') }}
+    ) as filhos
+    group by pedido_id
+),
+
+versoes as (
     select
         *,
-        max(dt_carga) over (partition by pedido_id) as dt_ultima_carga,
+        max(dt_carga) over (partition by pedido_id) as dt_ultima_versao,
         min(atualizado_em) filter (where status = 'pago') over (partition by pedido_id) as pago_em,
         min(atualizado_em) filter (where status = 'entregue') over (partition by pedido_id) as entregue_em,
         row_number() over (
@@ -17,7 +29,7 @@ with versoes as (
 )
 
 select
-    pedido_id,
+    versoes.pedido_id,
     cliente_id,
     criado_em,
     canal,
@@ -26,6 +38,7 @@ select
     atualizado_em   as status_atualizado_em,
     pago_em,
     entregue_em,
-    dt_ultima_carga
+    greatest(versoes.dt_ultima_versao, coalesce(chegadas.dt_carga, versoes.dt_ultima_versao)) as dt_ultima_carga
 from versoes
-where rn = 1
+left join chegadas on versoes.pedido_id = chegadas.pedido_id
+where versoes.rn = 1

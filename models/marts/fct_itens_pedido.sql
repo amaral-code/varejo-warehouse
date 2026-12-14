@@ -9,7 +9,8 @@
 -- Fato no grão ITEM DE PEDIDO. Incremental: a cada carga reprocessa os pedidos que tiveram
 -- QUALQUER novidade desde a última carga, menos var('lookback_dias') de folga.
 --
--- A marca d'água é o dia em que o dado CHEGOU (dt_carga), não o instante do evento:
+-- A marca d'água é o dia em que chegou a última novidade do pedido (cabeçalho, item ou
+-- pagamento; ver int_pedidos_atual), não o instante do evento:
 -- uma mudança de status que chega 7 dias atrasada tem evento antigo, mas chegada nova,
 -- e por isso nunca escapa. O lookback cobre a partição reenviada/corrigida pela origem.
 -- var('incremental_por') = 'evento' liga o filtro ingênuo por tempo de evento, só para
