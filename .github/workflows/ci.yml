@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DBT_PROFILES_DIR: ${{ github.workspace }}
+  DBT_DUCKDB_MEMORY: 4GB
+  PEDIDOS: "50000"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: sqlfluff lint models snapshots
+      - run: ruff check gerador scripts
+
+  # main: backfill mensal (24 cargas com dados atrasados), testes, prova de que o
+  # incremental == full-refresh e publica manifest + warehouse para o slim CI dos PRs.
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python gerador/gerar.py --pedidos "$PEDIDOS" --saida data/landing
+      - name: backfill mensal
+        run: ./scripts/backfill.sh
+      - name: testes sobre o estado final
+        run: >-
+          dbt test --vars "{carga_ate: '2025-12-31'}"
+      - name: incremental == full-refresh
+        run: ./scripts/verificar_incremental.sh
+      - run: >-
+          dbt docs generate --vars "{carga_ate: '2025-12-31'}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-state
+          path: |
+            target/manifest.json
+            warehouse.duckdb
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dbt-docs
+          path: |
+            target/index.html
+            target/manifest.json
+            target/catalog.json
+
+  # PR: só o que mudou e o que depende disso (state:modified+). O resto vem do warehouse
+  # do último build da main via --defer. Sem artefato (primeiro PR), faz o build inteiro.
+  slim-ci:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python gerador/gerar.py --pedidos "$PEDIDOS" --saida data/landing
+      - name: baixa o estado da main
+        id: estado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list -R "$GITHUB_REPOSITORY" -b main -w ci -s success -L 1 --json databaseId -q '.[0].databaseId')
+          if [ -n "$run_id" ] && gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n prod-state -D prod-state; then
+            cp prod-state/warehouse.duckdb warehouse.duckdb
+            echo "tem=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: build do que mudou
+        if: steps.estado.outputs.tem == '1'
+        run: >-
+          dbt build --select state:modified+ --defer --state prod-state --vars "{carga_ate: '2025-12-31'}"
+      - name: build completo (sem estado da main)
+        if: steps.estado.outputs.tem != '1'
+        run: >-
+          dbt build --vars "{carga_ate: '2025-12-31'}"
