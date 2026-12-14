@@ -1,0 +1,114 @@
+version: 2
+
+models:
+  - name: stg_pedidos
+    description: Versões do pedido tipadas, sem duplicatas de reenvio.
+    columns:
+      - name: pedido_id
+        data_tests: [not_null]
+      - name: criado_em
+        description: Instante da criação; aceita ISO com fuso e o formato legado DD/MM/AAAA HH:MI (horário de SP).
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [criado, pago, enviado, entregue, cancelado]
+      - name: canal
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [app, site, marketplace, loja]
+    data_tests:
+      - unique_combinacao:
+          arguments:
+            colunas: [pedido_id, status, atualizado_em]
+
+  - name: stg_itens
+    description: Itens tipados; `motivo_invalido` marca o que vai para a quarentena.
+    columns:
+      - name: pedido_id
+        data_tests: [not_null]
+      - name: preco_unitario
+        description: Aceita '1234.56', '1234,56' e 'R$ 1.234,56'.
+    data_tests:
+      - unique_combinacao:
+          arguments:
+            colunas: [pedido_id, item_seq]
+
+  - name: stg_pagamentos
+    columns:
+      - name: pagamento_id
+        data_tests: [unique, not_null]
+      - name: valor
+        data_tests: [not_null]
+
+  - name: stg_clientes
+    columns:
+      - name: uf
+        data_tests:
+          - not_null
+          - expressao_verdadeira:
+              arguments:
+                expressao: "uf ~ '^[A-Z]{2}$'"
+      - name: email
+        data_tests:
+          - expressao_verdadeira:
+              arguments:
+                expressao: "email = lower(trim(email))"
+
+  - name: stg_produtos
+    columns:
+      - name: preco
+        data_tests:
+          - not_null
+          - expressao_verdadeira:
+              arguments:
+                expressao: "preco > 0"
+
+unit_tests:
+  - name: valor_brl_aceita_os_tres_formatos
+    description: "'R$ 1.234,56', '1234,56' e '1234.56' viram o mesmo número; lixo vira NULL."
+    model: stg_pagamentos
+    given:
+      - input: source('landing', 'pagamentos')
+        rows:
+          - {pagamento_id: "1", pedido_id: "1", metodo: "PIX ", valor: "R$ 1.234,56", pago_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+          - {pagamento_id: "2", pedido_id: "1", metodo: "pix", valor: "1234,56", pago_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+          - {pagamento_id: "3", pedido_id: "1", metodo: "pix", valor: "1234.56", pago_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+          - {pagamento_id: "4", pedido_id: "1", metodo: "pix", valor: "abc", pago_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+    expect:
+      rows:
+        - {pagamento_id: 1, metodo: pix, valor: 1234.56}
+        - {pagamento_id: 2, metodo: pix, valor: 1234.56}
+        - {pagamento_id: 3, metodo: pix, valor: 1234.56}
+        - {pagamento_id: 4, metodo: pix, valor: null}
+
+  - name: data_legada_e_iso_sao_o_mesmo_instante
+    model: stg_pedidos
+    given:
+      - input: source('landing', 'pedidos')
+        rows:
+          - {pedido_id: "1", cliente_id: "9", criado_em: "28/05/2024 04:27", canal: "APP ", cupom: "", status: "criado", atualizado_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+          - {pedido_id: "1", cliente_id: "9", criado_em: "2024-05-28 04:27:00-03", canal: "app", cupom: "", status: "criado", atualizado_em: "2024-05-28 04:27:00-03", dt: "2024-05-28"}
+          - {pedido_id: "2", cliente_id: "9", criado_em: "2024-05-28 04:27:00-03", canal: "Site", cupom: "black20", status: "pago", atualizado_em: "2024-05-28 05:00:00-03", dt: "2024-05-29"}
+    expect:
+      rows:   # duplicata de reenvio do pedido 1 removida; cupom '' vira NULL; canal normalizado
+        - {pedido_id: 1, criado_em: "2024-05-28 07:27:00+00", canal: app, cupom: null, status: criado}
+        - {pedido_id: 2, criado_em: "2024-05-28 07:27:00+00", canal: site, cupom: BLACK20, status: pago}
+
+  - name: versao_atrasada_nao_volta_o_status
+    description: >
+      O 'enviado' chega um dia DEPOIS do 'entregue' (export atrasado). O estado atual é o
+      mais recente pelo instante de origem, não pela ordem de chegada.
+    model: int_pedidos_atual
+    given:
+      - input: ref('stg_pedidos')
+        rows:
+          - {pedido_id: 1, cliente_id: 9, status: criado,   atualizado_em: "2024-05-28 10:00:00+00", dt_carga: "2024-05-28"}
+          - {pedido_id: 1, cliente_id: 9, status: pago,     atualizado_em: "2024-05-28 11:00:00+00", dt_carga: "2024-05-28"}
+          - {pedido_id: 1, cliente_id: 9, status: entregue, atualizado_em: "2024-06-02 10:00:00+00", dt_carga: "2024-06-02"}
+          - {pedido_id: 1, cliente_id: 9, status: enviado,  atualizado_em: "2024-05-30 10:00:00+00", dt_carga: "2024-06-03"}
+    expect:
+      rows:
+        - {pedido_id: 1, status_atual: entregue, pago_em: "2024-05-28 11:00:00+00", entregue_em: "2024-06-02 10:00:00+00", dt_ultima_carga: "2024-06-03"}
