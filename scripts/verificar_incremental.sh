@@ -21,9 +21,9 @@ db, *fatos = sys.argv[1:]
 c = duckdb.connect(db)
 falhou = False
 for f in fatos:
-    so_inc = c.sql(f"select count(*) from (from main.inc_{f} except all from marts.{f})").fetchone()[0]
-    so_full = c.sql(f"select count(*) from (from marts.{f} except all from main.inc_{f})").fetchone()[0]
-    total = c.sql(f"select count(*) from marts.{f}").fetchone()[0]
+    so_inc = c.sql(f"select count(*) from (from main.inc_{f} except all from marts.{f})").fetchall()[0][0]
+    so_full = c.sql(f"select count(*) from (from marts.{f} except all from main.inc_{f})").fetchall()[0][0]
+    total = c.sql(f"select count(*) from marts.{f}").fetchall()[0][0]
     print(f"{f}: {total:,} linhas | só no incremental: {so_inc} | só no full-refresh: {so_full}")
     falhou |= bool(so_inc or so_full)
     c.execute(f"drop table main.inc_{f}")
