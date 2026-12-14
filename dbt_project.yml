@@ -1,0 +1,45 @@
+name: varejo
+version: "1.0.0"
+config-version: 2
+profile: varejo
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, logs]
+
+on-run-start:
+  - "{{ criar_views_landing() }}"
+
+vars:
+  landing: "data/landing"        # raiz da landing zone (parquet particionado por dt)
+  carga_ate: "9999-12-31"        # simula o tempo: só lê partições dt <= carga_ate
+  lookback_dias: 3               # janela de reprocessamento do fato incremental
+
+models:
+  varejo:
+    staging:
+      +materialized: view
+      +schema: staging
+    intermediate:
+      +materialized: view
+      +schema: intermediate
+    quarentena:
+      +materialized: table
+      +schema: quarentena
+    marts:
+      +materialized: table
+      +schema: marts
+
+snapshots:
+  varejo:
+    +target_schema: snapshots
+
+tests:
+  varejo:
+    +store_failures: false
+
+flags:
+  send_anonymous_usage_stats: false

@@ -1,0 +1,24 @@
+version: 2
+
+sources:
+  - name: landing
+    description: >
+      Export diário (CDC) do e-commerce, em parquet particionado por `dt` (dia do export).
+      Cada partição traz as linhas criadas ou alteradas naquele dia; tudo chega como texto.
+      As views `landing.*` sobre o parquet são criadas pelo hook `criar_views_landing`.
+    schema: landing
+    config:
+      freshness:
+        warn_after: {count: 2, period: day}
+      loaded_at_field: "dt::timestamp"
+    tables:
+      - name: pedidos
+        description: Uma linha por versão do pedido (cada mudança de status), com duplicatas de reenvio.
+      - name: itens
+        description: Itens do pedido, exportados uma vez junto com a criação do pedido.
+      - name: pagamentos
+        description: Pagamentos; um pedido pode ter 2 (dois meios).
+      - name: clientes
+        description: Cadastro de clientes; uma linha por versão (mudança de cidade, e-mail).
+      - name: produtos
+        description: Catálogo; uma linha por versão (mudança de preço).

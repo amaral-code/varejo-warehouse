@@ -1,0 +1,10 @@
+varejo:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'warehouse.duckdb') }}"
+      threads: 4
+      settings:
+        memory_limit: "{{ env_var('DBT_DUCKDB_MEMORY', '8GB') }}"
+        preserve_insertion_order: false
