@@ -1,0 +1,9 @@
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.per-file-ignores]
+# o gerador é SQL do DuckDB embutido em strings: quebrar as linhas atrapalha a leitura do SQL
+"gerador/gerar.py" = ["E501"]

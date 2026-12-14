@@ -17,7 +17,11 @@ with versoes as (
 )
 
 select
-    pedido_id, cliente_id, criado_em, canal, cupom,
+    pedido_id,
+    cliente_id,
+    criado_em,
+    canal,
+    cupom,
     status          as status_atual,
     atualizado_em   as status_atualizado_em,
     pago_em,

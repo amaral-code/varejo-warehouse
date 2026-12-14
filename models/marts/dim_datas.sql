@@ -1,11 +1,11 @@
 -- Calendário fixo de 2023 a 2027. Nomes em português sem depender do locale do servidor.
 with dias as (
-    select unnest(generate_series(date '2023-01-01', date '2027-12-31', interval 1 day))::date as data
+    select unnest(generate_series(date '2023-01-01', date '2027-12-31', interval 1 day))::date as data  -- noqa: RF04
 )
 
 select
     data,
-    cast(strftime(data, '%Y%m%d') as integer)                          as data_sk,
+    (strftime(data, '%Y%m%d'))::integer                          as data_sk,
     year(data)                                                         as ano,
     quarter(data)                                                      as trimestre,
     month(data)                                                        as mes,

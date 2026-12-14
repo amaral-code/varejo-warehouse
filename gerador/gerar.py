@@ -109,7 +109,7 @@ def gerar(pedidos: int, saida: Path, inicio: str, dias: int, seed: int, threads:
     con.execute("DELETE FROM ped_versoes WHERE atualizado_em >= fim()")
 
     # ---------------------------------------------------------------- landing: pedidos
-    con.execute(f"""
+    con.execute("""
     CREATE TABLE l_pedidos AS
     WITH v AS (
         SELECT *, hash(pedido_id, status) AS k FROM ped_versoes
@@ -148,7 +148,7 @@ def gerar(pedidos: int, saida: Path, inicio: str, dias: int, seed: int, threads:
     JOIN prod_versoes pv ON pv.produto_id = b.produto_id
                         AND b.criado_em >= pv.atualizado_em AND b.criado_em < pv.ate
     """)
-    con.execute(f"""
+    con.execute("""
     CREATE TABLE l_itens AS
     SELECT pedido_id::VARCHAR AS pedido_id,
            item_seq::VARCHAR AS item_seq,
@@ -163,7 +163,7 @@ def gerar(pedidos: int, saida: Path, inicio: str, dias: int, seed: int, threads:
     """)
 
     # ---------------------------------------------------------------- landing: pagamentos
-    con.execute(f"""
+    con.execute("""
     CREATE TABLE l_pagamentos AS
     WITH tot AS (
         SELECT pedido_id, sum(quantidade * preco) - sum(CASE WHEN r(k, 'desc') < 0.15 THEN round(preco * quantidade * 0.1, 2)::DECIMAL(12, 2) ELSE 0 END)::DECIMAL(14, 2) AS total  -- DECIMAL: soma de double depende da ordem
