@@ -1,0 +1,26 @@
+version: 2
+
+# SCD tipo 2 por snapshot (estratégia timestamp): cada execução compara o estado atual com
+# o último guardado e fecha/abre vigências. dbt_valid_from = atualizado_em da ORIGEM, então a
+# vigência começa quando a mudança aconteceu, não quando o snapshot rodou.
+# Limite: duas mudanças entre execuções viram uma só (ver docs/adr/0002).
+snapshots:
+  - name: snap_clientes
+    relation: ref('int_clientes_atual')
+    description: Histórico de cadastro de clientes (cidade, UF, e-mail).
+    config:
+      schema: snapshots
+      unique_key: cliente_id
+      strategy: timestamp
+      updated_at: atualizado_em
+      dbt_valid_to_current: "null"
+
+  - name: snap_produtos
+    relation: ref('int_produtos_atual')
+    description: Histórico de preço e categoria dos produtos.
+    config:
+      schema: snapshots
+      unique_key: produto_id
+      strategy: timestamp
+      updated_at: atualizado_em
+      dbt_valid_to_current: "null"
